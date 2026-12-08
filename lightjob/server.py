@@ -26,6 +26,8 @@ TOOLS = [
                 "commit": {"type": "string", "description": "Commit sha or ref to pin."},
                 "bounty": {"type": "number", "description": "Amount paid in the ledger on a pass."},
                 "title": {"type": "string", "description": "Short title of the job."},
+                "holdout": {"type": "array", "items": {"type": "string"},
+                            "description": "Optional hidden validation commands run only during job_judge (never shown in job_brief or run by job_gate)."},
             },
             "required": ["spec", "repo", "commit", "bounty", "title"],
             "additionalProperties": False,
@@ -298,7 +300,7 @@ def log_tail(path):
 
 
 def failed_detail(name, check):
-    if name == "gate" and check["commands"]:
+    if name in ("gate", "holdout") and check["commands"]:
         return [[n, log_tail(c["log"])] for n, c in enumerate(check["commands"], start=1) if c["exit_code"] != 0]
     if name == "scope" and "outside" in check:
         return check["outside"]
@@ -347,7 +349,8 @@ def judge_tool(app, job_id, wait):
 
 def call_tool(app, name, args):
     if name == "job_post":
-        return app.post(args.get("spec"), args.get("repo"), args.get("commit"), args.get("bounty"), args.get("title"))
+        return app.post(args.get("spec"), args.get("repo"), args.get("commit"), args.get("bounty"), args.get("title"),
+                        args.get("holdout"))
     if name == "job_lint":
         return app.lint(args.get("spec"), args.get("repo"), args.get("commit"))
     if name == "job_deliver":

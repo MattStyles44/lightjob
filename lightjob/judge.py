@@ -21,6 +21,8 @@ DEFAULT_BUDGET = 60
 MIN_REPEAT = 2
 MAX_REPEAT = 50
 MAX_LOAD = 256
+MIN_ROUNDS = 1
+MAX_ROUNDS = 20
 
 SHORTCUT_MARKERS = (
     "TODO",
@@ -162,6 +164,7 @@ class GateSpec:
     mutants_args: list = field(default_factory=list)
     repeat: int = 0
     load: int = 0
+    max_rounds: int | None = None
 
 
 SIBLING = re.compile(r"(?P<name>[A-Za-z0-9._-]+)=(?P<path>.+)@(?P<commit>[^@\s]+)")
@@ -169,7 +172,7 @@ ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 GATE_OPTIONS = ("timeout", "warm", "keep", "sibling", "comments", "mutants", "mutants-budget", "mutants-args",
-                "fast", "repeat", "load")
+                "fast", "repeat", "load", "max-rounds")
 
 
 def parse_spec(text):
@@ -234,6 +237,11 @@ def parse_spec(text):
                 raise LightjobError(f"the gate line {line!r} must read load: <k> with k from 0 to {MAX_LOAD}, "
                                     "or load: auto")
             spec.load = int(value)
+        elif key == "max-rounds":
+            if re.fullmatch(r"[0-9]+", value) is None or not MIN_ROUNDS <= int(value) <= MAX_ROUNDS:
+                raise LightjobError(f"the gate line {line!r} must read max-rounds: <n> with n from "
+                                    f"{MIN_ROUNDS} to {MAX_ROUNDS}")
+            spec.max_rounds = int(value)
         elif key == "fast":
             if not value:
                 raise LightjobError(f"the gate line {line!r} must name a command after fast:")
@@ -810,6 +818,14 @@ def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mut
         ]
         passed = all(r["exit_code"] == 0 for r in results)
         checks["gate"] = {"passed": passed, "timeout": timeout, "env": sorted(env), "commands": results}
+        holdout = job.get("holdout") or []
+        if holdout:
+            h_results = [
+                run_gate_command(cmd, clone, timeout, log_root / f"holdout-{i + 1}.log", env)
+                for i, cmd in enumerate(holdout)
+            ]
+            checks["holdout"] = {"passed": all(r["exit_code"] == 0 for r in h_results), "timeout": timeout,
+                                 "commands": h_results}
         if passed and gate.repeat:
             checks["repeat"] = repeat_check(commands[-1], clone, timeout, gate.repeat, gate.load, log_root, env)
         diff = git(
@@ -831,6 +847,8 @@ def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mut
         tail = "\n".join(detail.splitlines()[-20:])
         checks["scope"] = {"passed": False, "detail": not_run, "globs": scope}
         checks["gate"] = {"passed": False, "detail": f"{not_run}\n{tail}", "timeout": timeout, "commands": []}
+        if job.get("holdout"):
+            checks["holdout"] = {"passed": False, "detail": not_run, "timeout": timeout, "commands": []}
         if gate.mutants is not None:
             checks["mutants"] = {"passed": False, "detail": not_run, "n": gate.mutants}
 
@@ -845,6 +863,7 @@ def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mut
         items.append({"kind": "deviation", "file": "notes.md", "text": line, "refs": refs,
                       "unreferenced": not refs})
     timing_nums = [str(c["seconds"]) for c in checks["gate"].get("commands", []) if "seconds" in c]
+    timing_nums += [str(c["seconds"]) for c in checks.get("holdout", {}).get("commands", []) if "seconds" in c]
     timing_nums += [str(s) for s in checks.get("repeat", {}).get("seconds", [])]
     items += numbers.number_items(notes, numbers.read_delivered_log(delivery["tar"]), numbers.read_judge_logs(log_root),
                                   " ".join(timing_nums), *extra_logs)

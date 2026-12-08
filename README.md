@@ -118,6 +118,7 @@ A line of the `lightjob-gate` block that does not start with one of these option
 | `fast` | A command `job_gate` runs instead of the full gate; may repeat. |
 | `repeat` | Run the last command this many times, from 2 to 50. |
 | `load` | Busy processes, from 0 to 256 or `auto`, kept running while the repeats run. |
+| `max-rounds` | Maximum delivery rounds from 1 to 20 before escalating to the poster. |
 
 ## Resuming after a clear
 

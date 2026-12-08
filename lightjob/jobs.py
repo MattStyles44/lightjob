@@ -124,9 +124,14 @@ class Lightjob:
         self.temp_root = tempfile.gettempdir()
 
 
-    def post(self, spec, repo, commit, bounty, title):
+    def post(self, spec, repo, commit, bounty, title, holdout=None):
         title = _text(title, "title")
         bounty = _number(bounty, "bounty")
+        checked_holdout = None
+        if holdout is not None:
+            if not isinstance(holdout, list) or not holdout or not all(isinstance(c, str) and c.strip() for c in holdout):
+                raise LightjobError("holdout must be a non-empty list of command strings")
+            checked_holdout = [c.strip() for c in holdout]
         repo_path = self._repo(repo)
         version = self.check_spec(repo_path, commit, spec)
         warnings = self.warnings(repo_path, version)
@@ -145,6 +150,8 @@ class Lightjob:
             "verdicts": [],
             "payment": None,
         }
+        if checked_holdout is not None:
+            job["holdout"] = checked_holdout
         self.store.save_job(job)
         answer = {**self.summary(job), "warnings": warnings, "clear_safe": True}
         draft = self.draft_path(repo_path, version["rel"])
@@ -505,9 +512,22 @@ class Lightjob:
                 return run
         return None
 
+    def _max_rounds(self, job):
+        try:
+            committed = self._committed_spec(job["repo"], job["commit"], job["spec"]["rel"])
+            return judge.parse_spec(committed.decode("utf-8", errors="replace")).max_rounds
+        except LightjobError:
+            return None
+
     def _deliver_dir(self, job_id, directory, extra):
         job = self._unpaid_job(job_id)
         self._not_judging(job)
+        limit = self._max_rounds(job)
+        if limit is not None and len(job["deliveries"]) >= limit:
+            raise LightjobError(
+                f"job {job['id']} reached max-rounds ({limit}); escalate to the poster to close or raise "
+                "max-rounds via job_answer with a new spec version"
+            )
         source = Path(_text(directory, "dir")).resolve()
         if not source.is_dir():
             raise LightjobError(f"dir {source} is not a directory; give the delivery directory")
@@ -765,7 +785,7 @@ class Lightjob:
                                     "job_answer first")
             if report is None or report["delivery_sha256"] != delivery["sha256"]:
                 raise LightjobError(f"no judge report for delivery {n}; call job_judge first")
-            failed = [name for name in ("apply", "scope", "gate", "repeat", "evidence")
+            failed = [name for name in ("apply", "scope", "gate", "repeat", "evidence", "holdout")
                       if name in report["checks"] and not report["checks"][name]["passed"]]
             if failed:
                 raise LightjobError(f"a pass is refused: the {', '.join(failed)} check(s) failed; record a fail instead")
@@ -915,6 +935,8 @@ class Lightjob:
                       "siblings": gate.siblings, "comments_allowed": gate.comments_allowed, "fast": gate.fast,
                       "mutants": "off" if gate.mutants is None else gate.mutants,
                       "merge": judge.parse_merge(text) or gate.commands}
+        if gate.max_rounds is not None:
+            gate_brief["max_rounds"] = gate.max_rounds
         refs = context.parse_context(text)
         extra = {} if refs is None else {"context": context.context_items(job["repo"], job["commit"], refs)}
         if job.get("questions"):
@@ -1257,6 +1279,10 @@ class Lightjob:
             return step("job_verdict", "poster",
                         f"delivery {n} is judged; {count} open items need an answer, then record the verdict")
         if state == "failed":
+            limit = self._max_rounds(job)
+            if limit is not None and len(deliveries) >= limit:
+                return step("job_close", "poster",
+                            f"reached max-rounds ({limit}) after {len(deliveries)} failed round(s); escalate to poster")
             return step("job_deliver", "worker", f"round {len(deliveries) + 1} answers the last fail reason")
         return step("job_pay", "poster", f"delivery {n} passed; pay it")
 
