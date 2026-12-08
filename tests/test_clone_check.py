@@ -115,7 +115,7 @@ class RecordTests(CloneCase):
         time.sleep(1.1)
         answer = self.send()
         head = answer["delivery"]["head"]
-        self.assertEqual(sorted(answer), ["delivery", "job"])
+        self.assertEqual(sorted(answer), ["clear_safe", "delivery", "job"])
         record = self.record()
         self.assertEqual(record["head"], head)
         self.assertEqual(record["path"], before["path"])

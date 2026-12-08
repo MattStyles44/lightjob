@@ -134,7 +134,7 @@ class PostTests(DraftCase):
     def test_post_without_a_draft_is_no_error(self):
         answer = self.post()
         self.assertNotIn("draft_left", answer)
-        self.assertEqual(sorted(answer), ["bounty", "id", "rounds", "state", "title", "warnings"])
+        self.assertEqual(sorted(answer), ["bounty", "clear_safe", "id", "rounds", "state", "title", "warnings"])
         self.assertEqual(self.app.store.load_job(answer["id"])["title"], "again")
 
     def test_a_draft_that_cannot_be_removed_is_named(self):

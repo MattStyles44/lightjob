@@ -228,7 +228,7 @@ class MergePassTests(MergeCase):
         self.assertEqual(result["delivery"], 1)
         self.assertEqual(result["spec_version"], 1)
         recorded = self.app.status(self.job)
-        self.assertEqual(recorded["merges"], [{k: v for k, v in r.items() if k != "job"} for r in (failed, result)])
+        self.assertEqual(recorded["merges"], [{k: v for k, v in r.items() if k not in ("job", "clear_safe")} for r in (failed, result)])
         self.assertEqual(recorded["job"]["merges"], recorded["merges"])
         with self.assertRaises(LightjobError) as raised:
             self.app.merge(self.job)

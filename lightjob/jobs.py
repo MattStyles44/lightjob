@@ -146,7 +146,7 @@ class Lightjob:
             "payment": None,
         }
         self.store.save_job(job)
-        answer = {**self.summary(job), "warnings": warnings}
+        answer = {**self.summary(job), "warnings": warnings, "clear_safe": True}
         draft = self.draft_path(repo_path, version["rel"])
         try:
             os.remove(draft)
@@ -532,7 +532,7 @@ class Lightjob:
                     "source": str(source), "delivered": now(), "version": len(self.versions(job)), **extra}
         job["deliveries"].append(delivery)
         self.store.save_job(job)
-        return {"job": job["id"], "delivery": delivery}
+        return {"job": job["id"], "delivery": delivery, "clear_safe": True}
 
 
     def _judge_inputs(self, job, delivery):
@@ -789,7 +789,10 @@ class Lightjob:
         }
         job["verdicts"].append(record)
         self.store.save_job(job)
-        return {"job": job["id"], "verdict": record}
+        answer = {"job": job["id"], "verdict": record}
+        if not passed:
+            answer["clear_safe"] = True
+        return answer
 
     @staticmethod
     def _check_evidence_answers(report, answers):
@@ -885,7 +888,10 @@ class Lightjob:
         if record["merged"]:
             job["merge_due"] = False
         self.store.save_job(job)
-        return {"job": job["id"], **record}
+        answer = {"job": job["id"], **record}
+        if record["merged"]:
+            answer["clear_safe"] = True
+        return answer
 
     def brief(self, job_id):
         job = self.store.load_job(str(job_id))
