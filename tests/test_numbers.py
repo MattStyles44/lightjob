@@ -171,6 +171,25 @@ class NumberJudgeTests(JobCase):
         report = self.delivered(notes, "log\n")
         self.assertEqual([(i["id"], i["kind"]) for i in report["open_items"]], [("item-1", "deviation")])
 
+    def test_clone_gate_timings_back_notes_numbers(self):
+        worker = self.base / "worker"
+        from test_lightjob import git
+        git(["clone", "--quiet", str(self.repo), str(worker)], self.base)
+        (worker / "src" / "app.py").write_text("def answer():\n    return 42\n", encoding="utf-8")
+        git(["add", "-A"], worker)
+        git(["commit", "--quiet", "-m", "work"], worker)
+        gate_out = self.app.gate(self.job, str(worker), full=True)
+        secs = gate_out["commands"][0][1]
+        notes = f"# Notes\n\nGate took {secs} s.\n\n## Deviations\n\nnone\n"
+        self.app.deliver(self.job, clone=str(worker), notes=notes)
+        report = self.app.judge(self.job)
+        self.assertEqual(self.numbers(report), [])
+
+        bad_notes = f"# Notes\n\nGate took {secs} s and fake 99.99 s.\n\n## Deviations\n\nnone\n"
+        self.app.deliver(self.job, clone=str(worker), notes=bad_notes)
+        report2 = self.app.judge(self.job)
+        self.assertEqual([i["text"].split(":")[0] for i in self.numbers(report2)], ["99.99 s"])
+
 
 if __name__ == "__main__":
     unittest.main()

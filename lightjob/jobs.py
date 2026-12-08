@@ -575,9 +575,14 @@ class Lightjob:
         n = delivery["n"]
         report_path, number, spec, committed = self._judge_inputs(job, delivery)
         job_dir = self.store.job_dir(job["id"])
+        extra_logs = []
+        if delivery.get("clone") and delivery.get("head"):
+            run = self.gate_run(job["id"], delivery["clone"], delivery["head"])
+            if run is not None:
+                extra_logs.append(" ".join(str(c["seconds"]) for c in run.get("commands", []) if "seconds" in c))
         result = judge.judge_delivery({**job, "commit": spec["commit"]}, delivery,
                                       committed.decode("utf-8", errors="replace"), job_dir / "work", job_dir / "logs" / str(n), job_dir / "warm",
-                                      job_dir / "mutants.json")
+                                      job_dir / "mutants.json", extra_logs=extra_logs)
         report = {
             "job": job["id"],
             "delivery": n,

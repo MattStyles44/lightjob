@@ -34,9 +34,15 @@ class CloseAnswerTests(JobCase):
         self.assertTrue(result["isError"])
         self.assertIn("reason", result["content"][0]["text"])
 
-    def test_unknown_tool_names_seventeen_tools(self):
+    def test_unknown_tool_names_eighteen_tools(self):
         result = tool_result(self.app, {"name": "job_nope", "arguments": {}})
-        self.assertIn("seventeen job_ tools", result["content"][0]["text"])
+        self.assertIn("eighteen job_ tools", result["content"][0]["text"])
+
+    def test_job_prune_tool_supports_dry_run_and_clones(self):
+        result = tool_result(self.app, {"name": "job_prune", "arguments": {"dry_run": True, "clones": True}})
+        self.assertFalse(result["isError"])
+        data = json.loads(result["content"][0]["text"])
+        self.assertEqual((data["dry_run"], data["dirs"], data["errors"]), (True, 0, []))
 
 
 class CompactTests(unittest.TestCase):

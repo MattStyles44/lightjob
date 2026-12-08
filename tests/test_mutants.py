@@ -161,8 +161,25 @@ class MutantUnitTests(unittest.TestCase):
             (Path(tmp) / "src").mkdir()
             (Path(tmp) / "src" / "ops.py").write_text(OPERATORS, encoding="utf-8")
             chosen = mutants.make_mutants(tmp, {"src/ops.py": set(range(1, 10))}, 3)
-            every = mutants.file_mutants("src/ops.py", OPERATORS.encode("utf-8"), set(range(1, 10)))
-            self.assertEqual(labels(chosen), labels(every[:3]))
+            self.assertEqual(len(chosen), 3)
+            self.assertEqual([m.line for m in chosen], [1, 6, 9])
+            self.assertEqual([m.operator for m in chosen], ["True -> False", "< -> <=", "<= -> <"])
+
+    def test_non_python_source_reports_skipped(self):
+        diff = "\n".join([
+            "+++ b/src/app.js", "@@ -0,0 +1,2 @@", "+export function f(x) {", "+  return x + 1;",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            clone = base / "clone"
+            clone.mkdir()
+            gate = parse_spec(mutant_spec(["node --test"]))
+            record, items = mutants.mutation_check(clone, diff, gate, {}, base / "work", base / "logs", None)
+            self.assertTrue(record["passed"])
+            self.assertEqual(record["made"], 0)
+            self.assertEqual(record["unsupported_languages"], [".js"])
+            self.assertIn(".js", record["skipped"])
+            self.assertEqual(items, [])
 
     def test_python_files_outside_tests_only(self):
         diff = "\n".join([
@@ -337,9 +354,9 @@ class NoMutantsLineTests(MutantJobCase):
         report = self.judged({"src/app.py": APP, "tests/test_app.py": APP_TESTS})
         check = report["checks"]["mutants"]
         self.assertEqual({k: check[k] for k in ("n", "made", "killed", "survived", "uncovered", "not_run", "budget")},
-                         {"n": 3, "made": 3, "killed": 2, "survived": 1, "uncovered": 0, "not_run": 0, "budget": 60})
+                         {"n": 3, "made": 3, "killed": 2, "survived": 0, "uncovered": 1, "not_run": 0, "budget": 60})
         self.assertEqual([(i["kind"], i["line"], i["verdict"]) for i in report["open_items"]],
-                         [("mutant", 6, "survived")])
+                         [("mutant", 7, "uncovered")])
 
     def test_without_the_gate_line_and_no_python_line_made_is_zero(self):
         report = self.judged({"src/data.txt": "text\n"})

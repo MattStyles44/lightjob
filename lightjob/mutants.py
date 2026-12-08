@@ -33,6 +33,7 @@ RANK = {"compare": 0, "boolop": 1, "not": 2, "bool": 3, "int": 4, "return": 5, "
 BLOCK_FIELDS = ("body", "orelse", "finalbody")
 PYTHON_NAMES = re.compile(r"(python[0-9.]*|py)(\.exe)?", re.IGNORECASE)
 PYTEST_NAMES = re.compile(r"pytest(\.exe)?", re.IGNORECASE)
+NON_PYTHON_CODE = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rs", ".go", ".c", ".h", ".cpp", ".java")
 
 
 @dataclass
@@ -58,6 +59,18 @@ def mutant_paths(diff):
         if path.endswith(".py") and "tests" not in path.split("/")[:-1]:
             lines.setdefault(path, set()).add(line_no)
     return lines
+
+
+def non_python_suffixes(diff):
+    suffixes = set()
+    for path, _, _ in judge.added_lines(diff):
+        parts = path.split("/")[:-1]
+        if "tests" in parts or "test" in parts:
+            continue
+        suffix = Path(path).suffix.lower()
+        if suffix in NON_PYTHON_CODE:
+            suffixes.add(suffix)
+    return sorted(suffixes)
 
 
 def split_lines(text):
@@ -185,6 +198,34 @@ def compiles(mutant):
     return True
 
 
+def spread_pick(items, limit):
+    if len(items) <= limit:
+        return list(items)
+    by_line = []
+    seen = {}
+    for mutant in items:
+        if mutant.line not in seen:
+            seen[mutant.line] = []
+            by_line.append(seen[mutant.line])
+        seen[mutant.line].append(mutant)
+    ordered = []
+    depth = 0
+    while len(ordered) < limit:
+        layer = [group[depth] for group in by_line if depth < len(group)]
+        if not layer:
+            break
+        need = limit - len(ordered)
+        if len(layer) <= need:
+            ordered.extend(layer)
+        else:
+            step = (len(layer) - 1) / (need - 1) if need > 1 else 0
+            for index in range(need):
+                ordered.append(layer[round(index * step)])
+        depth += 1
+    ordered.sort(key=lambda m: (m.line, RANK[m.kind], m.col, m.operator))
+    return ordered
+
+
 def make_mutants(clone, lines, n):
     buckets = []
     for path in sorted(lines):
@@ -194,13 +235,27 @@ def make_mutants(clone, lines, n):
         valid = [m for m in file_mutants(path, full.read_bytes(), lines[path]) if compiles(m)]
         if valid:
             buckets.append(valid)
+    if not buckets or n <= 0:
+        return []
+    quotas = [0] * len(buckets)
+    remaining = n
+    while remaining > 0:
+        progressed = False
+        for idx, bucket in enumerate(buckets):
+            if quotas[idx] < len(bucket) and remaining > 0:
+                quotas[idx] += 1
+                remaining -= 1
+                progressed = True
+        if not progressed:
+            break
+    picked = [spread_pick(bucket, quota) for bucket, quota in zip(buckets, quotas)]
     chosen = []
     depth = 0
     while len(chosen) < n:
         added = False
-        for bucket in buckets:
-            if depth < len(bucket):
-                chosen.append(bucket[depth])
+        for group in picked:
+            if depth < len(group):
+                chosen.append(group[depth])
                 added = True
                 if len(chosen) >= n:
                     return chosen
@@ -414,6 +469,11 @@ def mutation_check(clone, diff, gate, env, work, log_root, cache_path, tracer="a
 
     items = []
     if not mutants:
+        if not lines:
+            other = non_python_suffixes(diff)
+            if other:
+                record["unsupported_languages"] = other
+                return finish(f"no Python source lines added; mutation testing skipped for {', '.join(other)}")
         return finish()
     found = test_command(gate.commands)
     if found is None:

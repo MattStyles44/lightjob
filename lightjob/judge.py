@@ -771,7 +771,7 @@ def prepare_siblings(job, gate, clone, reused):
     return records
 
 
-def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mutant_cache=None):
+def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mutant_cache=None, extra_logs=()):
     gate = parse_spec(spec_text)
     env = parse_env(spec_text)
     work_root.mkdir(parents=True, exist_ok=True)
@@ -821,7 +821,8 @@ def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mut
         if not gate.comments_allowed:
             comments = comment_hits(diff)
         if gate.mutants == "cargo":
-            checks["mutants"], mutant_items = cargomutants.cargo_check(clone, diff, gate, env, work, log_root)
+            checks["mutants"], mutant_items = cargomutants.cargo_check(clone, diff, gate, env, work, log_root,
+                                                                       cache_path=mutant_cache)
         elif gate.mutants is not None:
             checks["mutants"], mutant_items = mutants.mutation_check(clone, diff, gate, env, work, log_root,
                                                                      mutant_cache)
@@ -843,7 +844,10 @@ def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mut
         refs = deviation_refs(line)
         items.append({"kind": "deviation", "file": "notes.md", "text": line, "refs": refs,
                       "unreferenced": not refs})
-    items += numbers.number_items(notes, numbers.read_delivered_log(delivery["tar"]), numbers.read_judge_logs(log_root))
+    timing_nums = [str(c["seconds"]) for c in checks["gate"].get("commands", []) if "seconds" in c]
+    timing_nums += [str(s) for s in checks.get("repeat", {}).get("seconds", [])]
+    items += numbers.number_items(notes, numbers.read_delivered_log(delivery["tar"]), numbers.read_judge_logs(log_root),
+                                  " ".join(timing_nums), *extra_logs)
     items += evidence_items
     for index, item in enumerate(items, start=1):
         item["id"] = f"item-{index}"

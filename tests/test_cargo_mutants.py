@@ -258,6 +258,35 @@ class NoRustTests(FakeCargoCase):
         self.assertTrue(cargomutants.rust_changed("+++ b/src/lib.rs\n"))
         self.assertTrue(cargomutants.rust_changed("--- a/src/lib.rs\n+++ /dev/null\n"))
         self.assertTrue(cargomutants.rust_changed("--- a/src/lib.rs \n"))
+
+
+class CacheTests(FakeCargoCase):
+    def test_unchanged_file_reuses_cache_and_test_change_invalidates(self):
+        (self.clone / "src").mkdir(parents=True, exist_ok=True)
+        (self.clone / "src" / "lib.rs").write_text("pub fn double(v: i32) -> i32 { v * 2 }\n", encoding="utf-8")
+        (self.clone / "tests").mkdir(parents=True, exist_ok=True)
+        (self.clone / "tests" / "it.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
+        write_fake(self.fake, {"version": "cargo-mutants 27.1.0", "outcomes": outcomes(
+            (mutant("src/lib.rs:1:1: replace double with 0", 1), "CaughtMutant"))})
+        gate = parse_spec(spec("mutants: cargo"))
+        cache = self.base / "mutants.json"
+
+        r1, i1 = cargomutants.cargo_check(self.clone, RUST_DIFF, gate, {"PATH": str(self.fake)},
+                                          self.work / "r1", self.logs / "r1", cache_path=cache)
+        self.assertEqual((r1["made"], r1["killed"], r1["cached"]), (1, 1, 0))
+        self.assertEqual(len(self.calls()), 2)
+
+        r2, i2 = cargomutants.cargo_check(self.clone, RUST_DIFF, gate, {"PATH": str(self.fake)},
+                                          self.work / "r2", self.logs / "r2", cache_path=cache)
+        self.assertEqual((r2["made"], r2["killed"], r2["cached"]), (1, 1, 1))
+        self.assertEqual(i2, [])
+        self.assertEqual(len(self.calls()), 3)
+
+        (self.clone / "tests" / "it.rs").write_text("#[test] fn t() { assert_eq!(1, 1); }\n", encoding="utf-8")
+        r3, _ = cargomutants.cargo_check(self.clone, RUST_DIFF, gate, {"PATH": str(self.fake)},
+                                         self.work / "r3", self.logs / "r3", cache_path=cache)
+        self.assertEqual((r3["made"], r3["killed"], r3["cached"]), (1, 1, 0))
+        self.assertEqual(len(self.calls()), 5)
         self.assertFalse(cargomutants.rust_changed("+++ b/src/lib.rsx\n"))
         self.assertFalse(cargomutants.rust_changed("+ b/src/lib.rs\n+++ b/a.py\n"))
         self.assertFalse(cargomutants.rust_changed(TEXT_DIFF))

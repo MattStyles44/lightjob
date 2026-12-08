@@ -251,6 +251,20 @@ TOOLS = [
         "description": "Without job: all jobs with state, rounds and bounty. With job: its full history.",
         "inputSchema": {"type": "object", "properties": {"job": JOB}, "additionalProperties": False},
     },
+    {
+        "name": "job_prune",
+        "description": "Remove finished judge work/warm directories, and with clones=true also remove clean, "
+                       "fully delivered worker clones of paid merged jobs. With dry_run=true, report what would be "
+                       "removed without deleting anything.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dry_run": {"type": "boolean", "description": "Report what would be removed without deleting anything."},
+                "clones": {"type": "boolean", "description": "Also remove clean, fully delivered worker clones of paid merged jobs."},
+            },
+            "additionalProperties": False,
+        },
+    },
 ]
 
 TOOL_NAMES = {tool["name"]: tool for tool in TOOLS}
@@ -299,6 +313,8 @@ def judge_answer(report):
         checks[name] = {"passed": check["passed"]}
         if not check["passed"]:
             checks[name]["failed"] = failed_detail(name, check)
+        elif check.get("unsupported_languages"):
+            checks[name]["skipped"] = check["skipped"]
     gate = [[c["exit_code"], c["seconds"]] for c in report["checks"]["gate"]["commands"]]
     items = [[i["id"], i["kind"], i["file"], i.get("line"), i["text"][:TEXT_LIMIT]] for i in report["open_items"]]
     answer = {"passed": report["passed"], "checks": checks, "gate": gate, "open_items": items, "report": report["path"]}
@@ -364,6 +380,8 @@ def call_tool(app, name, args):
         return app.note(args.get("job"), args.get("text"))
     if name == "job_resume":
         return app.resume(args.get("job"), args.get("repo"))
+    if name == "job_prune":
+        return app.prune(args.get("dry_run", False), args.get("clones", False))
     return app.status(args.get("job"))
 
 
@@ -443,7 +461,7 @@ def tool_result(app, params):
     name = params.get("name")
     args = params.get("arguments") or {}
     if name not in TOOL_NAMES:
-        return error_content(f"unknown tool {name!r}; tools/list gives the seventeen job_ tools")
+        return error_content(f"unknown tool {name!r}; tools/list gives the eighteen job_ tools")
     if not isinstance(args, dict):
         return error_content("arguments must be an object")
     allowed = set(TOOL_NAMES[name]["inputSchema"]["properties"])

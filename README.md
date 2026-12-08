@@ -85,6 +85,7 @@ Antigravity:
 | `job_note` | Keep a note beside a job of any state; notes are context only, `job_resume` lists the newest five. |
 | `job_resume` | The next action from stored state: with `job`, its open questions and items and who calls which tool next; without, every unfinished job (paused ones too) and every draft linted but not posted, optionally of one `repo`. With `job` it also reports the worker's clone from the last gate or delivery: whether it exists, is dirty, holds undelivered commits or sits in a temporary folder. |
 | `job_status` | List all jobs, or give the full history of one. |
+| `job_prune` | Remove finished judge work directories and, with `clones` true, clean merged worker clones of paid jobs; `dry_run` reports without deleting. |
 
 ## Spec format
 
