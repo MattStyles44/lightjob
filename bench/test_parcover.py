@@ -16,7 +16,7 @@ REFS_NEW = "def deviation_refs(line):\n    refs = ITEM_REF.findall(line)\n    re
 
 class RepositoryBudgetTests(unittest.TestCase):
     def test_three_mutants_run_within_the_budget_on_this_repository(self):
-        commit = git(["log", "-1", "--format=%H", "--", "docs/spec-parcov.md"], ROOT)
+        commit = git(["log", "-1", "--format=%H", "--diff-filter=AM", "--", "docs/spec-parcov.md"], ROOT)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             base = Path(tmp)
             clone = base / "clone"

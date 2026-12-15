@@ -102,7 +102,9 @@ class JudgeAnswerTests(JobCase):
         report = read_json(answer["report"])
         seconds = report["checks"]["gate"]["commands"][0]["seconds"]
         self.assertEqual(answer, {"passed": True, "checks": {"apply": {"passed": True}, "scope": {"passed": True},
-                                                             "gate": {"passed": True}, "mutants": {"passed": True}},
+                                                             "gate": {"passed": True}, "mutants": {
+                                                                 "passed": True, "skipped": "the gate has no python -m "
+                                                                 "unittest or pytest command"}},
                                   "gate": [[0, seconds]], "open_items": [], "report": answer["report"]})
         self.assertEqual(Path(answer["report"]), self.base / "state" / "jobs" / self.job / "reports" / "1.json")
         self.assertEqual(text.count(answer["report"].replace("\\", "\\\\")), 1)
@@ -123,6 +125,16 @@ class JudgeAnswerTests(JobCase):
         self.assertFalse(answer["passed"])
         self.assertEqual(answer["checks"]["scope"], {"passed": False, "failed": ["README.md"]})
         self.assertEqual(answer["checks"]["gate"], {"passed": True})
+
+    def test_a_passing_check_names_what_it_skipped_and_did_not_run(self):
+        report = {"passed": True, "path": "r", "open_items": [], "checks": {
+            "gate": {"passed": True, "commands": []},
+            "mutants": {"passed": True, "made": 3, "not_run": 3, "skipped": "budget"},
+            "other": {"passed": True, "not_run": 0, "skipped": ""}}}
+        self.assertEqual(judge_answer(report)["checks"], {"gate": {"passed": True},
+                                                          "mutants": {"passed": True, "skipped": "budget",
+                                                                      "not_run": 3},
+                                                          "other": {"passed": True}})
 
     def test_patch_that_does_not_apply(self):
         dir_ = self.delivery({"src/app.py": "def answer():\n    return 7\n"},

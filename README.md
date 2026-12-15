@@ -113,7 +113,7 @@ A line of the `lightjob-gate` block that does not start with one of these option
 | `sibling` | `name=path@commit`: a second repository checked out at a commit next to the clone; may repeat. |
 | `comments` | `allowed`: lets the delivery add comments and docstrings. |
 | `mutants` | Number of mutants from 1 to 100, `off`, or `cargo` to run cargo-mutants on the changed Rust code. |
-| `mutants-budget` | Seconds for mutation, from 1 to 600; with `mutants: cargo` from 1 to 3600, default 600. |
+| `mutants-budget` | Seconds for running mutants, from 1 to 600, default 60; the coverage run before them has the gate `timeout`, and `job_judge` counts mutants left over under `not_run`. With `mutants: cargo` from 1 to 3600, default 600. |
 | `mutants-args` | Words passed to cargo-mutants after `--`, for example `--release`. |
 | `fast` | A command `job_gate` runs instead of the full gate; may repeat. |
 | `repeat` | Run the last command this many times, from 2 to 50. |

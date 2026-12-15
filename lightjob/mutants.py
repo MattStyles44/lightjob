@@ -453,7 +453,6 @@ def describe(mutant):
 
 def mutation_check(clone, diff, gate, env, work, log_root, cache_path, tracer="auto"):
     start = time.monotonic()
-    deadline = start + gate.mutants_budget
     record = {"passed": True, "n": gate.mutants, "made": 0, "killed": 0, "survived": 0, "uncovered": 0,
               "not_run": 0, "cached": 0, "budget": gate.mutants_budget, "seconds": 0.0,
               "workers": os.cpu_count() or 1, "mutants": []}
@@ -483,13 +482,8 @@ def mutation_check(clone, diff, gate, env, work, log_root, cache_path, tracer="a
     run_env = {**os.environ, **env, "PYTHONDONTWRITEBYTECODE": "1"}
     folder = Path(work) / "mutants"
     targets = sorted({norm(Path(clone) / path) for path in lines if (Path(clone) / path).is_file()})
-    cover_limit = min(gate.timeout, deadline - time.monotonic())
-    cover = parallel_cover(argv, targets, tracer, folder, clone, run_env, cover_limit, log_root, python=python_exe,
+    cover = parallel_cover(argv, targets, tracer, folder, clone, run_env, gate.timeout, log_root, python=python_exe,
                            runner=runner)
-    if cover["timed_out"] and cover_limit < gate.timeout:
-        record["mutants"] = [{**describe(m), "verdict": "not_run", "reason": "budget"} for m in mutants]
-        record["not_run"] = len(mutants)
-        return finish()
     coverage = cover["outcome"]
     if coverage is None:
         return finish(f"the coverage run failed (exit code {cover['exit_code']}, timed out "
@@ -503,6 +497,7 @@ def mutation_check(clone, diff, gate, env, work, log_root, cache_path, tracer="a
     record["skipped_files"] = sorted(set(lines) - set(reached))
     mutants = make_mutants(clone, reached, gate.mutants)
     record["made"] = len(mutants)
+    deadline = time.monotonic() + gate.mutants_budget
 
     cache = read_json(cache_path) if cache_path is not None and Path(cache_path).is_file() else {}
     results = [None] * len(mutants)

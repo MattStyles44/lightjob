@@ -21,6 +21,9 @@ DEFAULT_BUDGET = 60
 MIN_REPEAT = 2
 MAX_REPEAT = 50
 MAX_LOAD = 256
+BUSY_LOOP = ("import os, sys, threading\n"
+             "threading.Thread(target=lambda: (sys.stdin.read(), os._exit(0)), daemon=True).start()\n"
+             "while True: pass\n")
 MIN_ROUNDS = 1
 MAX_ROUNDS = 20
 
@@ -654,7 +657,7 @@ def repeat_check(command, cwd, timeout, n, load, log_root, env, started=None):
     runs = []
     try:
         for _ in range(load):
-            started.append(subprocess.Popen([sys.executable, "-c", "while True: pass"], stdin=subprocess.DEVNULL,
+            started.append(subprocess.Popen([sys.executable, "-c", BUSY_LOOP], stdin=subprocess.PIPE,
                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **no_window()))
         for index in range(n):
             left = deadline - time.monotonic()
@@ -665,6 +668,7 @@ def repeat_check(command, cwd, timeout, n, load, log_root, env, started=None):
         for proc in started:
             proc.kill()
             proc.wait()
+            proc.stdin.close()
     failed = [number for number, run in enumerate(runs, start=1) if run["exit_code"] != 0]
     check = {"passed": not failed and len(runs) == n, "n": n, "load": load, "runs": len(runs), "failed": failed,
              "seconds": [run["seconds"] for run in runs], "command": command}

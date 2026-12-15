@@ -398,7 +398,7 @@ class UntouchedTests(CloneCase):
         self.resumed()
         tool_result(self.app, {"name": "job_resume", "arguments": {"job": self.job}})
         self.app.resume()
-        self.assertEqual(git(["status", "--porcelain"], worker), status)
+        self.assertEqual(git(["--no-optional-locks", "status", "--porcelain"], worker), status)
         self.assertEqual(git(["rev-parse", "HEAD"], worker), head)
         self.assertEqual((worker / ".git" / "index").stat().st_mtime_ns, index)
         self.assertEqual(snapshot(self.base / "state"), files)

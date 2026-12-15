@@ -1,4 +1,6 @@
 import os
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -9,7 +11,7 @@ from lightjob.judge import MAX_LOAD, MAX_REPEAT, MIN_REPEAT, parse_spec, repeat_
 from lightjob.server import judge_answer
 from lightjob.store import LightjobError
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_lightjob import GATE_ANSWER, JobCase, git, load_tests, make_spec
+from test_lightjob import GATE_ANSWER, ROOT, JobCase, git, load_tests, make_spec
 
 FLAKY = ("python -c \"import pathlib; p = pathlib.Path('count.txt'); n = int(p.read_text()) + 1 if p.exists() "
          "else 1; p.write_text(str(n)); print('run', n); raise SystemExit(1 if n % 3 == 0 else 0)\"")
@@ -89,6 +91,58 @@ class RepeatCheckTests(unittest.TestCase):
         command = "python -c \"[print('line', i) for i in range(30)]; raise SystemExit(2)\""
         check = repeat_check(command, self.base, 30, 2, 0, self.base / "logs", {})
         self.assertEqual(check["detail"], "\n".join(f"line {i}" for i in range(10, 30)))
+
+
+ORPHAN_PARENT = "\n".join([
+    "import sys, threading, time",
+    "sys.path.insert(0, sys.argv[1])",
+    "from pathlib import Path",
+    "from lightjob.judge import repeat_check",
+    "started = []",
+    "def report():",
+    "    while not started:",
+    "        time.sleep(0.02)",
+    "    print(started[0].pid, flush=True)",
+    "threading.Thread(target=report, daemon=True).start()",
+    "repeat_check('python -c \"import time; time.sleep(20)\"', Path(sys.argv[2]), 20, 1, 1, Path(sys.argv[2]), {}, started)",
+    "",
+])
+
+
+def gone_within(pid, seconds):
+    if os.name == "nt":
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x00100000, False, pid)
+        if not handle:
+            return True
+        try:
+            return kernel.WaitForSingleObject(handle, int(seconds * 1000)) == 0
+        finally:
+            kernel.CloseHandle(handle)
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+class OrphanLoadTests(unittest.TestCase):
+    def test_busy_processes_stop_when_their_parent_is_killed(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            parent = subprocess.Popen([sys.executable, "-c", ORPHAN_PARENT, str(ROOT), tmp], stdout=subprocess.PIPE,
+                                      text=True)
+            busy = int(parent.stdout.readline())
+            parent.kill()
+            parent.wait()
+            parent.stdout.close()
+            gone = gone_within(busy, 10)
+            if not gone:
+                os.kill(busy, signal.SIGTERM)
+            self.assertTrue(gone)
 
 
 class RepeatTimeoutTests(unittest.TestCase):

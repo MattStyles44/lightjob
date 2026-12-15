@@ -315,8 +315,11 @@ def judge_answer(report):
         checks[name] = {"passed": check["passed"]}
         if not check["passed"]:
             checks[name]["failed"] = failed_detail(name, check)
-        elif check.get("unsupported_languages"):
-            checks[name]["skipped"] = check["skipped"]
+        else:
+            if check.get("skipped"):
+                checks[name]["skipped"] = check["skipped"]
+            if check.get("not_run"):
+                checks[name]["not_run"] = check["not_run"]
     gate = [[c["exit_code"], c["seconds"]] for c in report["checks"]["gate"]["commands"]]
     items = [[i["id"], i["kind"], i["file"], i.get("line"), i["text"][:TEXT_LIMIT]] for i in report["open_items"]]
     answer = {"passed": report["passed"], "checks": checks, "gate": gate, "open_items": items, "report": report["path"]}
