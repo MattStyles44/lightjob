@@ -115,6 +115,14 @@ def run_cargo(argv, clone, env, budget, log_path):
     return code, stopped
 
 
+def no_mutants(log_path):
+    try:
+        text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return any(line.strip() == "INFO No mutants to filter" for line in text.splitlines())
+
+
 def read_outcomes(path):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -203,6 +211,8 @@ def cargo_check(clone, diff, gate, env, work, log_root, cache_path=None):
         record["exit_code"] = code
         record["stopped"] = stopped
         found = read_outcomes(output / "mutants.out" / "outcomes.json")
+        if found is None and code == 0 and no_mutants(log_path):
+            found = []
         if not stopped and code != 0 and not found:
             return finish(f"cargo-mutants exited with code {code} before testing any mutant; see {log_path}")
         if found is None:

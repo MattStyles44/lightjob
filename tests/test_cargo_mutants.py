@@ -35,7 +35,7 @@ FAKE_CARGO = "\n".join([
     "    out.mkdir(parents=True, exist_ok=True)",
     "    text = config['outcomes'] if isinstance(config['outcomes'], str) else json.dumps(config['outcomes'])",
     "    (out / 'outcomes.json').write_text(text, encoding='utf-8')",
-    "print('fake cargo-mutants run', flush=True)",
+    "print(config.get('say', 'fake cargo-mutants run'), flush=True)",
     "time.sleep(config.get('sleep', 0))",
     "sys.exit(config.get('exit', 0))",
     "",
@@ -52,6 +52,18 @@ RUST_DIFF = "\n".join([
     "+}",
     "",
 ])
+
+TEST_DIFF = "\n".join([
+    "diff --git a/tests/it.rs b/tests/it.rs",
+    "--- a/tests/it.rs",
+    "+++ b/tests/it.rs",
+    "@@ -1 +1 @@",
+    "-#[test] fn t() {}",
+    "+#[test] fn t() { assert_eq!(1, 1); }",
+    "",
+])
+
+NOTHING = {"version": "cargo-mutants 27.1.0", "say": " INFO No mutants to filter"}
 
 TEXT_DIFF = "\n".join([
     "diff --git a/src/notes.txt b/src/notes.txt",
@@ -239,10 +251,46 @@ class FailureTests(FakeCargoCase):
         record, _ = self.run_check({"version": "cargo-mutants 27.1.0", "outcomes": '{"outcomes": 5}'})
         self.assert_failed(record, "cargo-mutants wrote no readable outcomes.json")
 
+    def test_no_mutants_to_filter_with_a_failing_exit_still_fails(self):
+        record, _ = self.run_check({**NOTHING, "exit": 1})
+        self.assert_failed(record, "cargo-mutants exited with code 1 before testing any mutant")
+
     def test_an_error_after_mutants_ran_still_passes(self):
         record, _ = self.run_check({"version": "cargo-mutants 27.1.0", "outcomes": MIXED, "exit": 1})
         self.assertTrue(record["passed"])
         self.assertEqual(record["made"], 5)
+
+
+class NoMutantsTests(FakeCargoCase):
+    def test_no_mutants_to_filter_passes_with_none_made(self):
+        record, items = self.run_check(NOTHING, diff=TEST_DIFF)
+        self.assertEqual((record["passed"], record["made"], record["exit_code"]), (True, 0, 0))
+        self.assertNotIn("detail", record)
+        self.assertEqual(items, [])
+
+    def test_the_message_must_be_its_own_log_line(self):
+        record, _ = self.run_check({**NOTHING, "say": "note: INFO No mutants to filter later"})
+        self.assertFalse(record["passed"])
+
+    def test_cached_sources_survive_a_rerun_that_only_touches_tests(self):
+        (self.clone / "src").mkdir(parents=True, exist_ok=True)
+        (self.clone / "src" / "lib.rs").write_text("pub fn double(v: i32) -> i32 { v * 2 }\n", encoding="utf-8")
+        (self.clone / "tests").mkdir(parents=True, exist_ok=True)
+        (self.clone / "tests" / "it.rs").write_text("#[test] fn t() {}\n", encoding="utf-8")
+        gate = parse_spec(spec("mutants: cargo"))
+        cache = self.base / "mutants.json"
+        write_fake(self.fake, {"version": "cargo-mutants 27.1.0", "outcomes": outcomes(
+            (mutant("src/lib.rs:1:1: replace double with 0", 1), "MissedMutant"))})
+        r1, _ = cargomutants.cargo_check(self.clone, RUST_DIFF + TEST_DIFF, gate, {"PATH": str(self.fake)},
+                                         self.work / "r1", self.logs / "r1", cache_path=cache)
+        self.assertEqual((r1["passed"], r1["made"], r1["survived"]), (True, 1, 1))
+        write_fake(self.fake, NOTHING)
+        r2, i2 = cargomutants.cargo_check(self.clone, RUST_DIFF + TEST_DIFF, gate, {"PATH": str(self.fake)},
+                                          self.work / "r2", self.logs / "r2", cache_path=cache)
+        self.assertEqual((r2["passed"], r2["made"], r2["survived"], r2["cached"]), (True, 1, 1, 1))
+        self.assertEqual([i["text"] for i in i2], ["src/lib.rs:1:1: replace double with 0"])
+        diff = (self.work / "r2" / "cargo-mutants" / "delivery.diff").read_text(encoding="utf-8")
+        self.assertEqual(diff, TEST_DIFF)
 
 
 class NoRustTests(FakeCargoCase):
