@@ -5,6 +5,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from lightjob import store
 from lightjob.judge import GIT_ATTEMPTS, GIT_PAUSE, created_paths, denied, retried, undo_failed
@@ -180,6 +181,35 @@ class GitRetryTests(unittest.TestCase):
             self.assertFalse((repo / ".git" / "rebase-apply").exists())
             self.assertEqual((repo / "a.txt").read_text(encoding="utf-8"), "other\n")
             self.assertEqual(git(["status", "--porcelain"], repo), "")
+
+    def test_undo_aborts_an_am_on_a_machine_without_a_git_identity(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            repo.mkdir()
+            git(["init", "--quiet"], repo)
+            (repo / "a.txt").write_text("one\n", encoding="utf-8")
+            git(["add", "-A"], repo)
+            git(["commit", "--quiet", "-m", "one"], repo)
+            (repo / "a.txt").write_text("two\n", encoding="utf-8")
+            git(["commit", "--quiet", "-am", "two"], repo)
+            git(["format-patch", "--quiet", "-1", "-o", str(base / "patches")], repo)
+            git(["reset", "--quiet", "--hard", "HEAD~1"], repo)
+            (repo / "a.txt").write_text("other\n", encoding="utf-8")
+            git(["commit", "--quiet", "-am", "other"], repo)
+            patch = next((base / "patches").iterdir())
+            failed = subprocess.run(["git", "am", "--quiet", str(patch)], cwd=repo, env=GIT_ENV,
+                                    stdin=subprocess.DEVNULL, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            empty = base / "empty.gitconfig"
+            empty.write_text("", encoding="utf-8")
+            anonymous = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
+            anonymous.update({"GIT_CONFIG_GLOBAL": str(empty), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1",
+                              "GIT_CONFIG_KEY_0": "user.useConfigOnly", "GIT_CONFIG_VALUE_0": "true"})
+            with mock.patch.dict(os.environ, anonymous, clear=True):
+                undo_failed(["am", "--quiet", str(patch)], repo)
+            self.assertFalse((repo / ".git" / "rebase-apply").exists())
+            self.assertEqual((repo / "a.txt").read_text(encoding="utf-8"), "other\n")
 
     def test_undo_of_an_am_removes_files_its_patches_create(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

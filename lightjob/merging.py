@@ -79,7 +79,7 @@ def apply_patches(cwd, identity, patches, undo):
     am = judge.retried(lambda: run_git(plain, cwd), lambda: undo(plain))
     if am.returncode == 0 or judge.denied(am.stderr):
         return am
-    run_git(["am", "--abort"], cwd)
+    run_git([*identity, "am", "--abort"], cwd)
     return run_git([*identity, "am", "-3", "--quiet", *names], cwd)
 
 
