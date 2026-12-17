@@ -13,6 +13,8 @@ FAIL_CMD = f'"{sys.executable}" -c "raise SystemExit(1)"'
 class ClearSafeTests(CloneCase):
     def test_post_deliver_verdict_and_merge_clear_safe(self):
         repo = self.repo
+        git(["config", "user.name", "Repo Owner"], repo)
+        git(["config", "user.email", "owner@example.invalid"], repo)
         posted = self.app.post(str(repo / "docs" / "spec.md"), str(repo), self.commit, 50, "Clear safe post")
         self.assertIs(posted.get("clear_safe"), True)
 

@@ -100,7 +100,7 @@ def group_options():
 
 def undo_failed(args, cwd):
     if "am" in args:
-        for undo in (["am", "--abort"], ["reset", "--quiet", "--hard"]):
+        for undo in ([*JUDGE_IDENTITY, "am", "--abort"], ["reset", "--quiet", "--hard"]):
             subprocess.run(["git", *undo], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, **no_window())
         for arg in args:
             patch = Path(cwd) / arg
@@ -700,8 +700,8 @@ def unpack_delivery(tar_path, dest):
     return patches, notes
 
 
-def git_step(args, cwd):
-    proc = git(args, cwd=cwd, check=False)
+def git_step(args, cwd, identity=()):
+    proc = git([*identity, *args], cwd=cwd, check=False)
     step = {"command": "git " + " ".join(args), "exit_code": proc.returncode}
     if proc.returncode != 0:
         step["output"] = (proc.stdout + proc.stderr).strip()
@@ -721,7 +721,7 @@ def fresh_clone(repo, commit, clone):
 
 
 def reset_warm_clone(clone, commit, keep):
-    steps = [git_step(["am", "--abort"], clone)]
+    steps = [git_step(["am", "--abort"], clone, JUDGE_IDENTITY)]
     steps.append(git_step(["checkout", "--quiet", "--force", "--detach", commit], clone))
     clean = ["clean", "-fdx", "--quiet"]
     for pattern in keep:
@@ -804,7 +804,7 @@ def judge_delivery(job, delivery, spec_text, work_root, log_root, warm_root, mut
         applied = am.returncode == 0
         detail = f"{len(patches)} patch(es) applied with git am" if applied else (am.stdout + am.stderr).strip()
         if not applied:
-            git(["am", "--abort"], cwd=clone, check=False)
+            git([*JUDGE_IDENTITY, "am", "--abort"], cwd=clone, check=False)
     checks["apply"] = {"passed": applied, "detail": detail, "clone": str(clone)}
 
     scope, commands, timeout = gate.scope, gate.commands, gate.timeout

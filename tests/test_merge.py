@@ -544,6 +544,8 @@ class HelperTests(unittest.TestCase):
         repo = Path(folder) / "repo"
         repo.mkdir()
         git(["init", "--quiet"], repo)
+        git(["config", "user.name", "Repo Owner"], repo)
+        git(["config", "user.email", "owner@example.invalid"], repo)
         (repo / "t.txt").write_text(LINES, encoding="utf-8")
         (repo / "u.txt").write_text("user\n", encoding="utf-8")
         git(["add", "-A"], repo)
